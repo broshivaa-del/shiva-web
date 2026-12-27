@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SHIVA BOT v11 — 10-Slot Pairing Panel</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f1117; color: #f3f4f6; margin: 0; padding: 24px; }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    .sub { color: #9ca3af; margin-bottom: 20px; }
+    .slots-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .slot-btn { padding: 10px 14px; border-radius: 10px; border: 1px solid #2b3040; background: #181c26; color: #e5e7eb; cursor: pointer; font-weight: 600; }
+    .slot-btn.active { background: #ec4899; border-color: #ec4899; color: #fff; }
+    .slot-btn.online { border-color: #10b981; }
+    .card { background: #171a24; border: 1px solid #292e3d; border-radius: 14px; padding: 20px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
+    input { flex: 1; min-width: 220px; padding: 12px 14px; border-radius: 10px; border: 1px solid #374151; background: #0f1117; color: #fff; font-size: 15px; }
+    button { padding: 11px 16px; border-radius: 10px; border: 0; cursor: pointer; font-weight: 600; }
+    .pair { background: #10b981; color: #052e16; }
+    .stop { background: #f59e0b; color: #1c1917; }
+    .unpair { background: #ef4444; color: #fff; }
+    .code-box { margin: 14px 0; padding: 16px; border-radius: 12px; background: #111827; border: 1px dashed #ec4899; font-size: 22px; letter-spacing: 3px; font-weight: 700; }
+    .badge { display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #262b3b; }
+    .badge.connected { background: #064e3b; color: #6ee7b7; }
+    .badge.pairing { background: #4c1d95; color: #ddd6fe; }
+    .badge.banned { background: #7f1d1d; color: #fecaca; }
+    .logs { background: #0b0d12; border-radius: 10px; padding: 12px; font-family: monospace; font-size: 12px; max-height: 220px; overflow: auto; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🌸 SHIVA BOT v11 — Multi-Slot Panel</h1>
+    <div class="sub">Slot 1 se Slot 10 tak numbers pair karein, stop karein, ya alag-alag unpair karein.</div>
+
+    <div class="slots-bar" id="slotsBar"></div>
+    <div class="card" id="activeCard">Loading...</div>
+  </div>
+
+  <script>
+    let allSlots = [];
+    let selectedSlot = 1;
+
+    async function loadSlots() {
+      const res = await fetch('/api/slots');
+      allSlots = await res.json();
+      render();
+    }
+
+    function render() {
+      const bar = document.getElementById('slotsBar');
+      bar.innerHTML = allSlots.map(s => {
+        const cls = ['slot-btn'];
+        if (s.slotNumber === selectedSlot) cls.push('active');
+        if (s.status === 'connected') cls.push('online');
+        const dot = s.status === 'connected' ? '🟢' : (s.status === 'pairing' ? '🟣' : (s.status === 'banned' ? '🔴' : '⚪'));
+        return `<button class="${cls.join(' ')}" onclick="selectSlot(${s.slotNumber})">${dot} Slot ${s.slotNumber}</button>`;
+      }).join('');
+
+      const s = allSlots.find(x => x.slotNumber === selectedSlot) || allSlots[0];
+      if (!s) return;
+
+      const successBanner = s.pairedSuccess || s.status === 'connected'
+        ? `<div style="margin:12px 0;padding:12px;border-radius:10px;background:#064e3b;color:#a7f3d0;font-weight:700;">✅ Paired Successfully! SHIVA Bot is ${s.status.toUpperCase()} (${s.userJid || '+' + s.phone})</div>`
+        : '';
+
+      const banBanner = s.banned || s.status === 'banned'
+        ? `<div style="margin:12px 0;padding:12px;border-radius:10px;background:#7f1d1d;color:#fecaca;font-weight:700;">🚫 Number Banned / Logged Out! Slot stopped — reuse ke liye Unpair dabayein.</div>`
+        : '';
+
+      const codeBox = s.pairingCode
+        ? `<div class="code-box">SHIVABAAP = ${s.pairingCode}</div>`
+        : '';
+
+      document.getElementById('activeCard').innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;">Slot ${s.slotNumber} <span class="badge ${s.status}">${s.status.toUpperCase()}</span></h2>
+            <div style="color:#9ca3af;font-size:13px;margin-top:4px;">Number: ${s.phone ? '+' + s.phone : 'Not set'}${s.lastError ? ' • ' + s.lastError : ''}</div>
+          </div>
+          <div class="row" style="margin:0;">
+            <button class="stop" onclick="slotAction(${s.slotNumber}, 'stop')">⏹ Stop</button>
+            <button class="unpair" onclick="slotAction(${s.slotNumber}, 'unpair')">🗑 Unpair Slot ${s.slotNumber}</button>
+          </div>
+        </div>
+
+        ${successBanner}
+        ${banBanner}
+        ${codeBox}
+
+        <div class="row">
+          <input id="phoneInput" type="text" placeholder="Enter WhatsApp number with country code (e.g. 919876543210)" value="${s.phone || ''}" />
+          <button class="pair" onclick="pairSlot(${s.slotNumber})">Get Pairing Code</button>
+        </div>
+
+        <div class="logs">${(s.logs || []).map(l => `<div>${l}</div>`).join('') || 'No logs yet.'}</div>
+      `;
+    }
+
+    function selectSlot(num) {
+      selectedSlot = num;
+      render();
+    }
+
+    async function pairSlot(num) {
+      const phone = document.getElementById('phoneInput').value.trim();
+      const res = await fetch(`/api/slots/${num}/pair`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone })
+      });
+      const data = await res.json();
+      if (!res.ok) alert(data.error || 'Failed to generate pairing code');
+      await loadSlots();
+    }
+
+    async function slotAction(num, action) {
+      const res = await fetch(`/api/slots/${num}/${action}`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) alert(data.error || `Failed to ${action}`);
+      await loadSlots();
+    }
+
+    loadSlots();
+    setInterval(loadSlots, 2500);
+  </script>
+</body>
+</html>
